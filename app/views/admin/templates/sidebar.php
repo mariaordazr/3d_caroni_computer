@@ -5,6 +5,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#343a40">
     <link rel="apple-touch-icon" href="/assets/icon-192x192.png">
+    <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
+    <link rel="dns-prefetch" href="https://lh3.googleusercontent.com">
 
     <!-- Registro del Service Worker -->
     <script>
@@ -69,9 +71,14 @@
     <link rel="stylesheet" href="/assets/css/swiper-bundle.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/intl-tel-input/17.0.8/css/intlTelInput.css"/>
 
-    <link rel="stylesheet" href="/assets/css/styles.css?v=preview"> 
-    <link rel="stylesheet" href="/assets/admin/css/admin.css?v=<2.10">
-    <link rel="stylesheet" href="/assets/admin/css/lvr.css?v=<1.17">
+    <?php
+    $vStyles  = @filemtime(ROOT_PATH . 'public/assets/css/styles.css') ?: time();
+    $vAdmin   = @filemtime(ROOT_PATH . 'public/assets/admin/css/admin.css') ?: time();
+    $vLvr     = @filemtime(ROOT_PATH . 'public/assets/admin/css/lvr.css') ?: time();
+    ?>
+    <link rel="stylesheet" href="/assets/css/styles.css?v=<?php echo $vStyles; ?>">
+    <link rel="stylesheet" href="/assets/admin/css/admin.css?v=<?php echo $vAdmin; ?>">
+    <link rel="stylesheet" href="/assets/admin/css/lvr.css?v=<?php echo $vLvr; ?>">
 
     
     <script src="https://cdnjs.cloudflare.com/ajax/libs/intl-tel-input/17.0.8/js/intlTelInput.min.js"></script>
@@ -100,7 +107,24 @@
             }
         });
     </script>
+    
 
+    <?php
+    if (!function_exists('resolveDriveImg')) {
+        function resolveDriveImg(?string $fileName, int $width = 400): string {
+            if (empty($fileName)) return '/assets/uploads/products/default.jpg';
+
+            if (strpos($fileName, 'http://') === 0 || strpos($fileName, 'https://') === 0) {
+                // Extraer el FILE_ID sin importar si viene como lh3, uc?id= o /file/d/
+                if (preg_match('/\/d\/([a-zA-Z0-9_-]+)/', $fileName, $m) || preg_match('/[?&]id=([a-zA-Z0-9_-]+)/', $fileName, $m)) {
+                    return 'https://lh3.googleusercontent.com/d/' . $m[1] . '=w' . $width . '-rw';
+                }
+                return $fileName;
+            }
+            return '/assets/uploads/products/' . rawurlencode($fileName);
+        }
+    }
+    ?>
     
 
     <style>
@@ -196,11 +220,42 @@
                             </a>
                         </li>
                     <?php endif; ?>
-
                     
                     <?php if ($userInfo['role'] == 'admin'): ?>
+                        <li class="nav-header" data-section="store">
+                            <span>TIENDA ONLINE</span>
+                            <i class='bx bx-chevron-down nav-header-chevron'></i>
+                        </li>
+                        <li class="nav-item <?php echo ($active_menu === 'orders') ? 'active' : ''; ?>" data-section-item="store">
+                            <a href="/admin/orders" title="Órdenes">
+                                <span class="lvr-nav-icon"><i class='bx bx-cart-alt'></i></span>
+                                <span class="lvr-nav-label">Órdenes</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?php echo ($active_menu === 'payment-methods') ? 'active' : ''; ?>" data-section-item="store">
+                            <a href="/admin/payment-methods" title="Métodos de Pago">
+                                <span class="lvr-nav-icon"><i class='bx bx-credit-card'></i></span>
+                                <span class="lvr-nav-label">Métodos de Pago</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?php echo ($active_menu === 'web-users') ? 'active' : ''; ?>" data-section-item="store">
+                            <a href="/admin/web-users" title="Usuarios Web">
+                                <span class="lvr-nav-icon"><i class='bx bx-user-check'></i></span>
+                                <span class="lvr-nav-label">Usuarios Web</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?php echo ($active_menu === 'notifications') ? 'active' : ''; ?>" data-section-item="store">
+                            <a href="/admin/notifications" title="Notificaciones">
+                                <span class="lvr-nav-icon"><i class='bx bx-bell'></i></span>
+                                <span class="lvr-nav-label">Notificaciones</span>
+                                <span class="lvr-nav-badge js-admin-notif-badge" style="display:none;">0</span>
+                            </a>
+                        </li>
+
+
+
                         <li class="nav-header" data-section="pages">
-                            <span>GESTIÓN DE PÁGINAS</span>
+                            <span>EDICIÓN DE PÁGINA WEB</span>
                             <i class='bx bx-chevron-down nav-header-chevron'></i>
                         </li>
 

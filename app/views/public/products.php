@@ -450,6 +450,17 @@
                                 <?php endif; ?>
                             <?php endforeach; ?>
                         </div>
+
+                        <?php if (empty($isAjax) && !empty($hasMore)): ?>
+                            <div id="public-infinite-sentinel"
+                                data-next-offset="<?php echo count($products); ?>"
+                                style="text-align: center; padding: 1.5rem 0; color: #64748b; font-size: 0.9rem;">
+                                <span id="public-infinite-loader" style="display: none;">
+                                    <i class='bx bx-loader-alt bx-spin' style="font-size: 1.25rem; vertical-align: middle;"></i>
+                                    Cargando más productos...
+                                </span>
+                            </div>
+                        <?php endif; ?>
                     <?php else: ?>
                         <div class="no-results-found">
                             <p class="no-results-found__message">No se encontraron productos</p>

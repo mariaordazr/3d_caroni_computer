@@ -9,6 +9,9 @@
     
     <link rel="icon" type="image/x-icon" href="/assets/uploads/logo/gruponet.webp">
     
+    <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
+    <link rel="dns-prefetch" href="https://lh3.googleusercontent.com">
+    
     <title><?php echo htmlspecialchars($pageName);?><?php echo isset($pageTitle) ? ' | ' . $pageTitle : ''; ?></title>
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,8 +22,13 @@
     <noscript><link rel="stylesheet" href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css"></noscript>
     
     <link rel="stylesheet" href="/assets/css/swiper-bundle.min.css">
-    <link rel="stylesheet" href="/assets/css/styles.css?v=<2.1">
-    <link rel="stylesheet" href="/assets/css/lvr.css?v=1.20">
+    
+    <?php
+    $vStyles  = @filemtime(ROOT_PATH . 'public/assets/css/styles.css') ?: time();
+    $vLvr     = @filemtime(ROOT_PATH . 'public/assets/css/lvr.css') ?: time();
+    ?>
+    <link rel="stylesheet" href="/assets/css/styles.css?v=<?php echo $vStyles; ?>">
+    <link rel="stylesheet" href="/assets/css/lvr.css?v=<?php echo $vLvr; ?>">
 
     <?php if (isset($sliderImages) && !empty($sliderImages)): 
         // Lógica para obtener el nombre de la versión pequeña/webp igual que en home.php
@@ -31,10 +39,29 @@
         <link rel="preload" as="image" href="/assets/uploads/home/slider/<?php echo rawurlencode($preloadImg); ?>" media="(max-width: 768px)">
         <link rel="preload" as="image" href="/assets/uploads/home/slider/<?php echo rawurlencode($firstImg); ?>" media="(min-width: 769px)">
     <?php endif; ?>
+
+    
+
+    <?php
+    if (!function_exists('resolveDriveImg')) {
+        function resolveDriveImg(?string $fileName, int $width = 400): string {
+            if (empty($fileName)) return '/assets/uploads/products/default.jpg';
+
+            if (strpos($fileName, 'http://') === 0 || strpos($fileName, 'https://') === 0) {
+                // Extraer el FILE_ID sin importar si viene como lh3, uc?id= o /file/d/
+                if (preg_match('/\/d\/([a-zA-Z0-9_-]+)/', $fileName, $m) || preg_match('/[?&]id=([a-zA-Z0-9_-]+)/', $fileName, $m)) {
+                    return 'https://lh3.googleusercontent.com/d/' . $m[1] . '=w' . $width . '-rw';
+                }
+                return $fileName;
+            }
+            return '/assets/uploads/products/' . rawurlencode($fileName);
+        }
+    }
+    ?>
 </head>
 
 </head>
-<body>
+<body <?php echo !empty($_SESSION['web_user_id']) ? 'data-notif-mode="web"' : ''; ?>>
 
 <div class="lvr-topbar"><p>Envíos a todo el país · Variedad de métodos de pago · Atención por WhatsApp</p></div>
 

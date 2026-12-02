@@ -266,9 +266,13 @@ document.addEventListener('click', function(event) {
 // 6. FUNCIONES AUXILIARES
 // ==================================================================
 
+
 // --- NUEVA FUNCIÓN: Recargar guardando el scroll ---
-function reloadWithScroll() {
+function reloadWithScroll(message = '') {
     sessionStorage.setItem('scrollPosition', window.scrollY);
+    if (message) {
+        sessionStorage.setItem('pendingToast', message);
+    }
     location.reload();
 }
 
@@ -596,3 +600,94 @@ window.addEventListener('scroll', function() {
         d.style.left = '';
     });
 }, { passive: true });
+
+// ==================================================================
+// BLOQUEO GLOBAL DE DOBLE ENVÍO + INDICADOR "GUARDANDO..." (TODOS LOS FORMULARIOS POST)
+// ==================================================================
+document.addEventListener('DOMContentLoaded', function() {
+    // 1. Crear indicador flotante reutilizable (evita que el usuario crea que se congeló)
+    function showSavingIndicator(message = 'Guardando cambios, por favor espera...') {
+        let banner = document.getElementById('lvr-global-saving-banner');
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'lvr-global-saving-banner';
+            banner.style.cssText = `
+                position: fixed; bottom: 22px; right: 22px; z-index: 999999;
+                background: #0f172a; color: #ffffff; padding: 12px 18px;
+                border-radius: 999px; font-size: 0.86rem; font-weight: 600;
+                display: flex; align-items: center; gap: 10px;
+                box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+            `;
+            document.body.appendChild(banner);
+        }
+        banner.innerHTML = `<i class='bx bx-loader-alt bx-spin' style='font-size:1.2rem; color:#60a5fa;'></i><span>${message}</span>`;
+        banner.style.display = 'flex';
+    }
+
+    function unlockAllForms() {
+        document.querySelectorAll('form[data-submitting="1"]').forEach(form => {
+            delete form.dataset.submitting;
+            form.querySelectorAll('button[type="submit"], input[type="submit"], .lvr-btn-save-note').forEach(btn => {
+                btn.disabled = false;
+                btn.style.opacity = '';
+                btn.style.cursor = '';
+                if (btn.dataset.origHtml) {
+                    btn.innerHTML = btn.dataset.origHtml;
+                } else if (btn.dataset.origVal) {
+                    btn.value = btn.dataset.origVal;
+                }
+            });
+        });
+        const banner = document.getElementById('lvr-global-saving-banner');
+        if (banner) banner.style.display = 'none';
+    }
+
+    // 2. Interceptar cualquier formulario POST válido
+    document.addEventListener('submit', function(e) {
+        const form = e.target;
+        if (!form || form.tagName !== 'FORM') return;
+
+        // Ignorar buscadores/filtros GET
+        const method = (form.getAttribute('method') || 'GET').toUpperCase();
+        if (method !== 'POST') return;
+
+        // Si ya se está enviando, bloquear el segundo clic de inmediato
+        if (form.dataset.submitting === '1') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
+
+        // Si un script propio (ej. subida de video AJAX) ya hizo preventDefault(), no interferir
+        if (e.defaultPrevented) return;
+
+        form.dataset.submitting = '1';
+
+        const submitButtons = form.querySelectorAll('button[type="submit"], input[type="submit"], .lvr-btn-save-note');
+        submitButtons.forEach(btn => {
+            btn.style.pointerEvents = 'none';
+            btn.style.opacity = '0.75';
+            btn.style.cursor = 'wait';
+
+            if (btn.tagName === 'INPUT') {
+                btn.dataset.origVal = btn.value;
+                btn.value = 'Guardando...';
+            } else {
+                btn.dataset.origHtml = btn.innerHTML;
+                btn.innerHTML = "<i class='bx bx-loader-alt bx-spin'></i> Guardando...";
+            }
+
+            // Deshabilitar en el siguiente tick para no perder el valor si PHP lee el name del botón
+            setTimeout(() => { btn.disabled = true; }, 0);
+        });
+
+        const hasFiles = Array.from(form.querySelectorAll('input[type="file"]'))
+            .some(inp => inp.files && inp.files.length > 0);
+        showSavingIndicator(hasFiles ? 'Subiendo archivos y guardando...' : 'Guardando cambios...');
+    }, false);
+
+    // 3. Si el usuario regresa con el botón "Atrás" del navegador, restaurar el botón
+    window.addEventListener('pageshow', function(event) {
+        if (event.persisted) unlockAllForms();
+    });
+});

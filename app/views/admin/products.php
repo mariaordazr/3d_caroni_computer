@@ -1,4 +1,4 @@
-<?php include ROOT_PATH . 'app/views/admin/templates/filterbar.php'; ?>
+<?php if (empty($isAjax)) include ROOT_PATH . 'app/views/admin/templates/filterbar.php'; ?>
 
 <section class="content-panel product-view-container view-list">    
     <?php if (!empty($products)): ?>
@@ -287,4 +287,5 @@
     <?php endif; ?>
 </section>
 
-<?php include ROOT_PATH . 'app/views/admin/templates/footer.php'; ?>
+
+<?php if (empty($isAjax)) include ROOT_PATH . 'app/views/admin/templates/footer.php'; ?>

@@ -18,6 +18,7 @@ class AdminController {
     private $settingsModel;
     private $uploadDir;
     private $blogModel;
+    private $orderSystem;
 
     public function __construct($connection) {
         require_once ROOT_PATH . 'app/model/Product.php';
@@ -30,6 +31,7 @@ class AdminController {
         require_once ROOT_PATH . 'app/model/SiteContent.php';
         require_once ROOT_PATH . 'app/model/Settings.php';
         require_once ROOT_PATH . 'app/model/Blog.php';
+        require_once ROOT_PATH . 'app/model/OrderSystem.php';
 
         $this->db = $connection;
         $this->productModel = new Product($this->db);
@@ -59,6 +61,7 @@ class AdminController {
         $this->ensureDirExists($this->uploadDir . 'blog/posts');
         $this->ensureDirExists($this->uploadDir . 'blog/videos');
         $this->ensureDirExists($this->uploadDir . 'materials');
+        $this->ensureDirExists($this->uploadDir . 'payment_qrs');
 
         // Iniciar la sesión si no está iniciada
         if (session_status() == PHP_SESSION_NONE) {
@@ -250,6 +253,19 @@ class AdminController {
     //-----------------------PRODUCTOS------------------------//
 
     public function products() {
+        
+        $isAjax = !empty($_GET['ajax']);
+        $limit  = 20;
+        $offset = max(0, (int)($_GET['offset'] ?? 0));
+
+        
+        if ($isAjax) {
+            header('X-Has-More: ' . ($hasMore ? '1' : '0'));
+            header('X-Next-Offset: ' . ($offset + count($products)));
+            include ROOT_PATH . 'app/views/admin/products.php';
+            exit;
+        }
+                
         $userInfo = $this->userModel->getById($_SESSION['idUser']);
         $pageName = $this->siteContentModel->getValue('page_title');
         $copyrightText = $this->siteContentModel->getValue('copyright');
@@ -269,6 +285,8 @@ class AdminController {
             'material'    => $_GET['material'] ?? null,
             'type'     => $_GET['type'] ?? null,
             'status'   => $_GET['status'] ?? null,
+            'limit'    => $limit,
+            'offset'   => $offset,
         ];
 
         // Cargar modelos
@@ -3519,6 +3537,204 @@ class AdminController {
             }
             exit;
         }
+    }
+
+    
+
+    // =================================================================
+    // MÉTODOS DE PAGO (CHECKOUT)
+    // =================================================================
+    public function paymentMethods() {
+        $userInfo    = $this->userModel->getById($_SESSION['idUser']);
+        $pageName    = $this->siteContentModel->getValue('page_title');
+        $active_menu = 'payment-methods';
+        $pageTitle   = 'Métodos de Pago';
+        $pageType    = 'custom';
+        $methods     = $this->orderSystem->getPaymentMethods(false);
+        include ROOT_PATH . 'app/views/admin/payment-methods.php';
+    }
+
+    public function storePaymentMethod() {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $title    = trim($_POST['title'] ?? '');
+            $details  = trim($_POST['details'] ?? '');
+            $isActive = isset($_POST['is_active']) ? 1 : 0;
+            $qrImage  = null;
+
+            if (isset($_FILES['qr_image']) && $_FILES['qr_image']['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($_FILES['qr_image']['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                    $qrName = 'qr_' . time() . '_' . uniqid() . '.' . $ext;
+                    if (move_uploaded_file($_FILES['qr_image']['tmp_name'], $this->uploadDir . 'payment_qrs/' . $qrName)) {
+                        $qrImage = $qrName;
+                    }
+                }
+            }
+
+            if ($title !== '' && $details !== '') {
+                $this->orderSystem->savePaymentMethod(null, $title, $details, $qrImage, $isActive);
+                $_SESSION['flash_message'] = 'Método de pago creado con éxito.';
+            }
+        }
+        header('Location: /admin/payment-methods');
+        exit;
+    }
+
+    public function updatePaymentMethod() {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $id       = (int)($_POST['id_method'] ?? 0);
+            $current  = $this->orderSystem->getPaymentMethodById($id);
+            if ($current) {
+                $title    = trim($_POST['title'] ?? '');
+                $details  = trim($_POST['details'] ?? '');
+                $isActive = isset($_POST['is_active']) ? 1 : 0;
+                $qrImage  = $current['qr_image'];
+                $qrDir    = $this->uploadDir . 'payment_qrs/';
+
+                if (!empty($_POST['delete_qr']) && !empty($qrImage)) {
+                    @unlink($qrDir . $qrImage);
+                    $qrImage = null;
+                }
+
+                if (isset($_FILES['qr_image']) && $_FILES['qr_image']['error'] === UPLOAD_ERR_OK) {
+                    $ext = strtolower(pathinfo($_FILES['qr_image']['name'], PATHINFO_EXTENSION));
+                    if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                        $qrName = 'qr_' . time() . '_' . uniqid() . '.' . $ext;
+                        if (move_uploaded_file($_FILES['qr_image']['tmp_name'], $qrDir . $qrName)) {
+                            if (!empty($qrImage)) @unlink($qrDir . $qrImage);
+                            $qrImage = $qrName;
+                        }
+                    }
+                }
+
+                $this->orderSystem->savePaymentMethod($id, $title, $details, $qrImage, $isActive);
+                $_SESSION['flash_message'] = 'Método de pago actualizado.';
+            }
+        }
+        header('Location: /admin/payment-methods');
+        exit;
+    }
+
+    public function deletePaymentMethod($id) {
+        header('Content-Type: application/json');
+        $current = $this->orderSystem->getPaymentMethodById((int)$id);
+        if ($current && !empty($current['qr_image'])) {
+            @unlink($this->uploadDir . 'payment_qrs/' . $current['qr_image']);
+        }
+        $ok = $this->orderSystem->deletePaymentMethod((int)$id);
+        echo json_encode(['success' => $ok]);
+        exit;
+    }
+
+    // =================================================================
+    // ÓRDENES DE COMPRA
+    // =================================================================
+    public function orders() {
+        $userInfo    = $this->userModel->getById($_SESSION['idUser']);
+        $pageName    = $this->siteContentModel->getValue('page_title');
+        $moneySymbol = $this->siteContentModel->getValue('money_symbol') ?? '$';
+        $active_menu = 'orders';
+        $pageTitle   = 'Gestión de Órdenes';
+        $pageType    = 'custom';
+
+        $filters = [
+            'search' => $_GET['search'] ?? '',
+            'status' => $_GET['status'] ?? ''
+        ];
+        $orders = $this->orderSystem->getAllOrders($filters);
+        include ROOT_PATH . 'app/views/admin/orders.php';
+    }
+
+    public function updateOrderStatus() {
+        header('Content-Type: application/json');
+        $input  = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $id     = (int)($input['id_order'] ?? 0);
+        $status = $input['status'] ?? '';
+        $notes  = isset($input['admin_notes']) ? trim($input['admin_notes']) : null;
+
+        $order = $this->orderSystem->getOrderById($id);
+        if (!$order) {
+            echo json_encode(['success' => false, 'message' => 'Orden no encontrada.']);
+            exit;
+        }
+
+        $ok = $this->orderSystem->updateOrderStatus($id, $status, $notes);
+        if ($ok && !empty($order['web_user_id'])) {
+            $labels = [
+                'pending'   => 'Pendiente de verificación',
+                'approved'  => 'Pago verificado y aprobado',
+                'completed' => 'Pedido completado / entregado',
+                'rejected'  => 'Pago rechazado — contáctanos por WhatsApp'
+            ];
+            $statusTxt = $labels[$status] ?? $status;
+            $this->orderSystem->createNotification(
+                'web_user',
+                (int)$order['web_user_id'],
+                "Actualización de tu orden #{$order['order_code']}",
+                "El estado de tu pedido cambió a: {$statusTxt}." . ($notes ? " Nota: {$notes}" : ""),
+                '/mi-cuenta?tab=pedidos'
+            );
+        }
+
+        echo json_encode(['success' => $ok]);
+        exit;
+    }
+
+    public function deleteOrder($id) {
+        header('Content-Type: application/json');
+        $ok = $this->orderSystem->deleteOrder((int)$id);
+        echo json_encode(['success' => $ok]);
+        exit;
+    }
+
+    // =================================================================
+    // USUARIOS WEB REGISTRADOS
+    // =================================================================
+    public function webUsers() {
+        $userInfo    = $this->userModel->getById($_SESSION['idUser']);
+        $pageName    = $this->siteContentModel->getValue('page_title');
+        $active_menu = 'web-users';
+        $pageTitle   = 'Usuarios Registrados (Web)';
+        $pageType    = 'custom';
+        $webUsers    = $this->orderSystem->getAllWebUsers($_GET['search'] ?? null);
+        include ROOT_PATH . 'app/views/admin/web-users.php';
+    }
+
+    public function deleteWebUser($id) {
+        header('Content-Type: application/json');
+        $ok = $this->orderSystem->deleteWebUser((int)$id);
+        echo json_encode(['success' => $ok]);
+        exit;
+    }
+
+    // =================================================================
+    // NOTIFICACIONES ADMIN
+    // =================================================================
+    public function notifications() {
+        $userInfo      = $this->userModel->getById($_SESSION['idUser']);
+        $pageName      = $this->siteContentModel->getValue('page_title');
+        $active_menu   = 'notifications';
+        $pageTitle     = 'Notificaciones';
+        $pageType      = 'custom';
+        $notifications = $this->orderSystem->getNotifications('admin', null, 60);
+        include ROOT_PATH . 'app/views/admin/notifications.php';
+    }
+
+    public function pollNotifications() {
+        header('Content-Type: application/json');
+        $items  = $this->orderSystem->getNotifications('admin', null, 15);
+        $unread = $this->orderSystem->countUnreadNotifications('admin');
+        echo json_encode(['success' => true, 'unread' => $unread, 'items' => $items]);
+        exit;
+    }
+
+    public function markNotificationsRead() {
+        header('Content-Type: application/json');
+        $input   = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $notifId = !empty($input['id']) ? (int)$input['id'] : null;
+        $this->orderSystem->markNotificationsRead('admin', null, $notifId);
+        echo json_encode(['success' => true]);
+        exit;
     }
     
 }

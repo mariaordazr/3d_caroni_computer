@@ -36,6 +36,7 @@ require_once ROOT_PATH . 'app/config/db_connection.php';
 require_once ROOT_PATH . 'app/controller/PublicController.php';
 require_once ROOT_PATH . 'app/controller/AuthController.php';
 require_once ROOT_PATH . 'app/controller/AdminController.php';
+require_once ROOT_PATH . 'app/controller/AccountController.php';
 require_once ROOT_PATH . 'app/model/Settings.php';
 
 // 4. Obtener la URI
@@ -147,6 +148,48 @@ if ($segments[0] === 'auth') {
             exit;
         }
             
+    }
+
+    
+
+    // --- RUTAS DE MÉTODOS DE PAGO ---
+    if ($section === 'payment-methods') {
+        switch ($action) {
+            case 'store':  $controller->storePaymentMethod(); break;
+            case 'update': $controller->updatePaymentMethod(); break;
+            case 'delete': $controller->deletePaymentMethod($id); break;
+            default:       $controller->paymentMethods(); break;
+        }
+        exit;
+    }
+
+    // --- RUTAS DE ÓRDENES ---
+    if ($section === 'orders') {
+        switch ($action) {
+            case 'update-status': $controller->updateOrderStatus(); break;
+            case 'delete':        $controller->deleteOrder($id); break;
+            default:              $controller->orders(); break;
+        }
+        exit;
+    }
+
+    // --- RUTAS DE USUARIOS WEB ---
+    if ($section === 'web-users') {
+        switch ($action) {
+            case 'delete': $controller->deleteWebUser($id); break;
+            default:       $controller->webUsers(); break;
+        }
+        exit;
+    }
+
+    // --- RUTAS DE NOTIFICACIONES ADMIN ---
+    if ($section === 'notifications') {
+        switch ($action) {
+            case 'poll': $controller->pollNotifications(); break;
+            case 'read': $controller->markNotificationsRead(); break;
+            default:     $controller->notifications(); break;
+        }
+        exit;
     }
 
     
@@ -365,6 +408,47 @@ if ($segments[0] === 'auth') {
         // Si solo es /blog, muestra la lista normal
         $controller->blog();
     }
+    
+    
+} elseif ($segments[0] === 'ingresar') {
+    (new AccountController($connection))->login();
+
+} elseif ($segments[0] === 'registro') {
+    (new AccountController($connection))->register();
+
+} elseif ($segments[0] === 'salir') {
+    (new AccountController($connection))->logout();
+
+} elseif ($segments[0] === 'mi-cuenta') {
+    $acc = new AccountController($connection);
+    $sub = $segments[1] ?? '';
+    if ($sub === 'perfil' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $acc->updateProfile();
+    } elseif ($sub === 'vincular-cedula' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $acc->linkDni();
+    } else {
+        $acc->dashboard();
+    }
+
+} elseif ($segments[0] === 'api' && ($segments[1] ?? '') === 'favoritos' && ($segments[2] ?? '') === 'toggle') {
+    (new AccountController($connection))->toggleFavoriteAjax();
+} elseif ($segments[0] === 'api' && ($segments[1] ?? '') === 'ordenes' && ($segments[2] ?? '') === 'crear') {
+    (new AccountController($connection))->createOrderAjax();
+
+} elseif ($segments[0] === 'api' && ($segments[1] ?? '') === 'notificaciones') {
+    $acc = new AccountController($connection);
+    if (($segments[2] ?? '') === 'leer') {
+        $acc->markNotificationsReadAjax();
+    } else {
+        $acc->notificationsPollAjax();
+    }
+
+} elseif ($segments[0] === 'api' && ($segments[1] ?? '') === 'carrito') {
+    (new AccountController($connection))->cartActionAjax();
+    
+} elseif ($segments[0] === 'carrito') {
+    (new AccountController($connection))->cart();    
+
 
 } else {
     // Ruta principal (homepage)

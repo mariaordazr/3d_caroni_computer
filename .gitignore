@@ -6,3 +6,4 @@ migracion_bd_vieja.php
 .env
 vendor/
 /sessions_storage/
+*.xml

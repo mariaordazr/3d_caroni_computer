@@ -10,7 +10,7 @@
 
     </div>
 
-    <?php if (isset($pageType) && $pageType != 'crud'):?>
+    <?php if (isset($pageType) && !in_array($pageType, ['crud', 'custom'], true)): ?>
         <div class="header-admin__actions" style="margin-bottom: 20px;">
             <div class="view-toggle">
                 <button id="btn-view-list" class="view-toggle__btn is-active" title="Vista de lista"><i class='bx bx-list-ul'></i></button>

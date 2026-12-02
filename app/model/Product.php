@@ -291,8 +291,17 @@ class Product {
 
         $query .= " ORDER BY " . implode(", ", $orderClauses);
 
+        
+
         // --- FUSIÓN FINAL DE PARÁMETROS ---
         // Primero los parámetros del WHERE, luego los del ORDER BY (Scoring)
+        if (isset($filters['limit']) && (int)$filters['limit'] > 0) {
+            $query .= " LIMIT ? OFFSET ?";
+            $orderParams[] = (int)$filters['limit'];
+            $orderParams[] = max(0, (int)($filters['offset'] ?? 0));
+            $orderTypes .= 'ii';
+        }
+
         $finalParams = array_merge($whereParams, $orderParams);
         $finalTypes = $whereTypes . $orderTypes;
 
@@ -518,6 +527,80 @@ class Product {
         $result = $stmt->get_result();
         
         return $result->fetch_all(MYSQLI_ASSOC);
+    }
+
+    public function countAll(array $filters = []): int
+    {
+        $query = "SELECT COUNT(DISTINCT p.id_product) AS total
+                FROM products p
+                LEFT JOIN categories c ON p.category = c.id_category
+                LEFT JOIN materials m ON p.material = m.id_material
+                LEFT JOIN brands b ON p.brand = b.id_brand
+                LEFT JOIN offers o ON p.id_product = o.product
+                LEFT JOIN new_products np ON p.id_product = np.product";
+
+        $conditions = [];
+        $params = [];
+        $types = '';
+
+        if (!empty($filters['search'])) {
+            $searchWords = explode(' ', $filters['search']);
+            $wordConditions = [];
+            foreach ($searchWords as $word) {
+                if (!empty($word)) {
+                    $searchTerm = "%{$word}%";
+                    $wordConditions[] = "(
+                        c.name LIKE ? OR b.name LIKE ? OR p.sku LIKE ? OR p.name LIKE ? OR
+                        p.description LIKE ? OR p.`condition` LIKE ? OR p.warranty LIKE ? OR
+                        p.ext_description LIKE ? OR p.price LIKE ? OR p.stock LIKE ?
+                    )";
+                    array_push($params, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm);
+                    $types .= 'ssssssssss';
+                }
+            }
+            if (!empty($wordConditions)) {
+                $conditions[] = "(" . implode(" AND ", $wordConditions) . ")";
+            }
+        }
+
+        if (!empty($filters['category'])) {
+            $conditions[] = "p.category = ?";
+            $params[] = $filters['category'];
+            $types .= 'i';
+        }
+        if (!empty($filters['brand'])) {
+            $conditions[] = "p.brand = ?";
+            $params[] = $filters['brand'];
+            $types .= 'i';
+        }
+        if (!empty($filters['material'])) {
+            $conditions[] = "p.material = ?";
+            $params[] = $filters['material'];
+            $types .= 'i';
+        }
+        if (!empty($filters['type'])) {
+            if ($filters['type'] === 'offer') $conditions[] = "o.id_offer IS NOT NULL";
+            if ($filters['type'] === 'new')   $conditions[] = "np.id_new_product IS NOT NULL";
+            if ($filters['type'] === 'none')  $conditions[] = "o.id_offer IS NULL AND np.id_new_product IS NULL";
+        }
+        if (!empty($filters['status'])) {
+            if ($filters['status'] === 'active')   $conditions[] = "p.stock > 0";
+            if ($filters['status'] === 'sold_out') $conditions[] = "p.stock = 0";
+        }
+
+        if (!empty($conditions)) {
+            $query .= " WHERE " . implode(" AND ", $conditions);
+        }
+
+        $stmt = $this->db->prepare($query);
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return (int)($row['total'] ?? 0);
     }
 
     public function updateStock(int $productId, int $stock): bool
@@ -895,6 +978,80 @@ class Product {
         $result = $stmt->execute();
         $stmt->close();
         return $result;
+    }
+
+    public function countAllPublic(array $filters = []): int
+    {
+        $query = "SELECT COUNT(DISTINCT p.id_product) AS total
+                FROM products p
+                LEFT JOIN categories c ON p.category = c.id_category
+                LEFT JOIN brands b ON p.brand = b.id_brand
+                LEFT JOIN materials m ON p.material = m.id_material
+                LEFT JOIN offers o ON p.id_product = o.product
+                LEFT JOIN new_products np ON p.id_product = np.product";
+
+        $conditions = [];
+        $params = [];
+        $types = '';
+
+        if (!empty($filters['search'])) {
+            $words = explode(' ', trim($filters['search']));
+            $whereConditions = [];
+            foreach ($words as $word) {
+                $word = trim($word);
+                if ($word !== '') {
+                    $likeAnywhere = "%{$word}%";
+                    $whereConditions[] = "(
+                        p.name COLLATE utf8mb4_unicode_ci LIKE ? OR
+                        p.description COLLATE utf8mb4_unicode_ci LIKE ? OR
+                        c.name COLLATE utf8mb4_unicode_ci LIKE ? OR
+                        b.name COLLATE utf8mb4_unicode_ci LIKE ? OR
+                        m.name COLLATE utf8mb4_unicode_ci LIKE ? OR
+                        p.sku COLLATE utf8mb4_unicode_ci LIKE ?
+                    )";
+                    for ($i = 0; $i < 5; $i++) {
+                        $params[] = $likeAnywhere;
+                        $types .= 's';
+                    }
+                }
+            }
+            if (!empty($whereConditions)) {
+                $conditions[] = "(" . implode(" AND ", $whereConditions) . ")";
+            }
+        }
+
+        if (!empty($filters['category'])) {
+            $conditions[] = "p.category = ?";
+            $params[] = $filters['category'];
+            $types .= 'i';
+        }
+        if (!empty($filters['brand'])) {
+            $conditions[] = "p.brand = ?";
+            $params[] = $filters['brand'];
+            $types .= 'i';
+        }        
+        if (!empty($filters['material'])) {
+            $conditions[] = "p.material = ?";
+            $params[] = $filters['material'];
+            $types .= 'i';
+        }
+        if (!empty($filters['type'])) {
+            if ($filters['type'] === 'offer') $conditions[] = "o.id_offer IS NOT NULL";
+            if ($filters['type'] === 'new')   $conditions[] = "np.id_new_product IS NOT NULL";
+        }
+
+        $conditions[] = "p.`hidden` = 0 AND c.`hidden` = 0 AND b.`hidden` = 0";
+        $query .= " WHERE " . implode(" AND ", $conditions);
+
+        $stmt = $this->db->prepare($query);
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return (int)($row['total'] ?? 0);
     }
 
 }
