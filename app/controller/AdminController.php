@@ -44,6 +44,7 @@ class AdminController {
         $this->siteContentModel = new SiteContent($this->db);
         $this->settingsModel = new Settings($this->db);
         $this->blogModel = new Blog($this->db);
+        $this->orderSystem = new OrderSystem($this->db);
         $this->uploadDir = ROOT_PATH . 'public/assets/uploads/';
 
         // --- AÑADIR ESTO: Asegurarse de que existan las carpetas ---
