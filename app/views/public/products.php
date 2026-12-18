@@ -1,14 +1,9 @@
-<?php include ROOT_PATH . 'app/views/templates/header.php'; ?>
+<?php if (empty($isAjax)) include ROOT_PATH . 'app/views/templates/header.php'; ?>
 
 <main class="main-content lvr-home lvr-products">
     <?php
     // Spec 007 RF-4: N = productos realmente renderizados (misma expresión `hidden === 0` del bucle).
-    $visibleCount = 0;
-    foreach ((array) $products as $_p) {
-        if ($_p['hidden'] === 0) {
-            $visibleCount++;
-        }
-    }
+    $visibleCount = isset($totalProducts) ? (int)$totalProducts : count((array)$products);
 
     // Spec 007 RF-6: $filterSummary lo puebla la VISTA (ensamblado de presentación).
     $filterSummary = [];
@@ -20,6 +15,7 @@
         $filterSummary['search'] = $chipSearch;                    // texto literal (RF-6)
     }
     if ($chipFilter !== '') {
+        // Resolver "cat-X" / "cat-X-brand-Y" con $categoriesWithData; formateo del sidebar.
         $chipResolved = null;
         if (preg_match('/^cat-(\d+)(?:-(brand|material)-(\d+))?$/', (string) $chipFilter, $_m)) {
             foreach ($categoriesWithData as $_cat) {
@@ -84,8 +80,25 @@
                 ?>
 
                 <div class="mobile-select-group">
+                    <label>Categoría:</label>
+                    <select onchange="submitMobileFilter(this.value)" class="mobile-select">
+                        <option value="" <?php echo $current_filter === '' ? 'selected' : ''; ?>>- Seleccionar Categoría -</option>
+                        <?php foreach($categoriesWithData as $category): ?>
+                            <?php 
+                                $cat_val = "cat-" . $category['id_category']; 
+                                $is_selected = ($current_cat_id == $category['id_category']);
+                            ?>
+                            <option value="<?php echo $cat_val; ?>" <?php echo $is_selected ? 'selected' : ''; ?>>
+                                <?php echo htmlspecialchars(ucwords(strtolower($category['name']))); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="mobile-select-group">
                     <label>Material / Marca:</label>
                     <select onchange="submitMobileFilter(this.value)" class="mobile-select" <?php echo ($current_cat_id === null) ? 'disabled' : ''; ?>>
+                        
                         <?php if ($current_cat_id === null): ?>
                             <option value="">Selecciona una categoría primero</option>
                         <?php else: ?>
@@ -201,7 +214,7 @@
                         <?php 
                             $category_value_prefix = "cat-" . $category['id_category'];
 
-                            // Mantenemos el acordeón abierto si es la categoría activa O si contiene un material seleccionada
+                            // Mantenemos el acordeón abierto si es la categoría activa O si contiene una marca seleccionada
                             $is_open = ($current_filter === $category_value_prefix || strpos($current_filter, $category_value_prefix . '-') === 0);
                         ?>
 
@@ -239,7 +252,9 @@
                                             name="filter_choice" 
                                             value="<?php echo $category_value; ?>" 
                                             id="<?php echo $category_value; ?>-all"
-                                            <?php echo ($current_filter === $category_value) ? 'checked' : ''; ?>> 
+                                            <?php echo ($current_filter === $category_value) ? 'checked' : ''; ?>
+                                            onchange="submitSidebarFilter()"
+                                        >
                                         <label for="<?php echo $category_value; ?>-all">
                                             - Todos -
                                         </label>
@@ -339,6 +354,22 @@
                                                 <?php if (isset($product['certification']) && $product['certification'] === 'premium'): ?>
                                                     <img src="/assets/uploads/logo/premium-crown.png" class="premium-crown" alt="Producto Premium">
                                                 <?php endif; ?>
+                                                
+
+                                                <?php $isFav = in_array((int)$product['id_product'], $webFavIds ?? [], true); ?>
+                                                <button type="button"
+                                                        class="lvr-fav-star-btn <?php echo $isFav ? 'is-favorited' : ''; ?>"
+                                                        onclick="toggleWebFavorite(this, <?php echo (int)$product['id_product']; ?>); event.preventDefault(); event.stopPropagation();"
+                                                        aria-label="<?php echo $isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'; ?>"
+                                                        title="<?php echo $isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'; ?>">
+                                                    <i class='bx <?php echo $isFav ? 'bxs-star' : 'bx-star'; ?>'></i>
+                                                </button>
+
+                                                <?php if ($product['offer_price'] !== null && $product['offer_price'] < $product['original_price']): ?>
+                                                    <span class="product-card__tag discount--offer">OFERTA</span>
+                                                <?php elseif ($product['id_new_product'] !== null): ?>
+                                                    <span class="product-card__tag discount--new">NUEVO</span>
+                                                <?php endif; ?>
 
                                                 <?php 
                                                     $originalFile = !empty($product['file_name']) ? $product['file_name'] : 'default.jpg'; 
@@ -406,7 +437,6 @@
                                                     <div class="product-card__price">
                                                         <?php if ($product['offer_price'] !== null && $product['offer_price'] < $product['original_price']): ?>
                                                             <span class="original-price"><?php echo htmlspecialchars($moneySymbol); ?> <?php echo htmlspecialchars(number_format($product['original_price'], 2)); ?></span>
-                                                            <span class="product-card__tag discount--offer">OFERTA</span>
                                                             <div class="offer-line">
                                                                 <span class="offer-price"><?php echo htmlspecialchars($moneySymbol); ?> <?php echo htmlspecialchars(number_format($product['offer_price'], 2)); ?></span>
                                                                 <?php $discount = round((($product['original_price'] - $product['offer_price']) / $product['original_price']) * 100); ?>
@@ -415,10 +445,6 @@
                                                         <?php else: ?>
                                                             <div class="price-line">
                                                                 <span><?php echo htmlspecialchars($moneySymbol); ?> <?php echo htmlspecialchars(number_format($product['original_price'], 2)); ?></span>
-                                                                
-                                                                <?php if ($product['id_new_product'] !== null): ?>
-                                                                    <span class="product-card__tag discount--new">NUEVO</span>
-                                                                <?php endif; ?>
                                                             </div>
                                                         <?php endif; ?>
                                                     </div>
@@ -438,12 +464,23 @@
                                                     ? 'Hola equipo de ' . htmlspecialchars($copyrightText) . ', quiero consultar por: ' . $product['name']  // §12(13)
                                                     : 'Hola equipo de ' . htmlspecialchars($copyrightText) . ', tengo una consulta'; // fallback patrón existente
                                                 ?>
-                                                <a class="product-card__cta"
-                                                   href="https://wa.me/<?php echo htmlspecialchars(preg_replace('/\D+/', '', $contactPhone)); ?>?text=<?php echo urlencode($ctaText); ?>"
-                                                   target="_blank" rel="noopener"
-                                                   aria-label="Consultar por <?php echo htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8'); ?>">
-                                                    <i class='bx bxl-whatsapp' aria-hidden="true"></i>Consultar
-                                                </a>
+                                                <div class="lvr-card-actions-row">
+                                                    <a class="product-card__cta"
+                                                    href="https://wa.me/<?php echo htmlspecialchars(preg_replace('/\D+/', '', $contactPhone)); ?>?text=<?php echo urlencode($ctaText); ?>"
+                                                    target="_blank" rel="noopener"
+                                                    aria-label="Consultar por <?php echo htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <i class='bx bxl-whatsapp' aria-hidden="true"></i>Consultar
+                                                    </a>
+                                                    <?php if ($product['stock'] > 0): ?>
+                                                        <button type="button"
+                                                                class="lvr-card-cart-btn"
+                                                                onclick="event.preventDefault(); event.stopPropagation(); addToWebCart(<?php echo (int)$product['id_product']; ?>, 1, this);"
+                                                                aria-label="Agregar al carrito"
+                                                                title="Agregar al carrito">
+                                                            <i class='bx bx-cart-add'></i>
+                                                        </button>
+                                                    <?php endif; ?>
+                                                </div>
                                             </div>
                                         </div>
                                     </article>
@@ -473,6 +510,7 @@
         </form>
     </div>
 </main>
-
-<script src="/assets/js/products.js" defer></script>
-<?php include ROOT_PATH . 'app/views/templates/footer.php'; ?>
+<?php if (empty($isAjax)): ?>
+    <script src="/assets/js/products.js?v=2" defer></script>
+    <?php include ROOT_PATH . 'app/views/templates/footer.php'; ?>
+<?php endif; ?>
