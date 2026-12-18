@@ -1,5 +1,4 @@
 <?php include ROOT_PATH . 'app/views/templates/header.php'; ?>
-<?php include ROOT_PATH . 'app/views/public/account/partials/cart-checkout.php'; ?>
 <?php
 $resolveProductImg = function($fileName) {
     if (empty($fileName)) return '/assets/img/no-image.png';
@@ -79,12 +78,7 @@ $resolveProductImg = function($fileName) {
                     $waHref = "https://wa.me/" . preg_replace('/\D+/', '', $contactPhone) . "?text=" . urlencode(implode("\n", $waLines));
                 ?>
                 <div style="margin-top:1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; padding-top:1rem; border-top:1px solid #e2e8f0;">
-                    <div style="font-size:1.15rem;">Total estimado: <strong><?php echo htmlspecialchars($moneySymbol) . ' ' . number_format($total, 2); ?></strong></div>
-                    <?php if ($availableCount > 0): ?>
-                        <a href="<?php echo htmlspecialchars($waHref); ?>" target="_blank" style="background:#25d366; color:#fff; padding:10px 20px; border-radius:999px; font-weight:600; display:inline-flex; align-items:center; gap:6px;">
-                            <i class='bx bxl-whatsapp' style="font-size:1.2rem;"></i> Consultar carrito por WhatsApp
-                        </a>
-                    <?php endif; ?>
+                    <?php include ROOT_PATH . 'app/views/public/account/partials/cart-checkout.php'; ?>
                 </div>
             <?php endif; ?>
         </div>
