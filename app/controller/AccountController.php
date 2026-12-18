@@ -346,8 +346,10 @@ class AccountController
             exit;
         }
 
-        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $rawBody = file_get_contents('php://input');
+        $input   = !empty($_POST) ? $_POST : (json_decode($rawBody, true) ?: []);
 
+        $reportMode = $input['report_mode'] ?? 'data';
         $payerDni   = trim($input['payer_dni'] ?? '');
         $payerBank  = trim($input['payer_bank'] ?? '');
         $payerPhone = trim($input['payer_phone'] ?? '');
@@ -355,10 +357,18 @@ class AccountController
         $methodId   = (int)($input['payment_method_id'] ?? 0);
         $guestName  = trim($input['customer_name'] ?? '');
         $clientBcv  = (float)($input['bcv_rate'] ?? 0);
+        $hasProof   = isset($_FILES['payment_proof']) && $_FILES['payment_proof']['error'] === UPLOAD_ERR_OK;
 
-        if ($payerDni === '' || $payerBank === '' || $payerPhone === '' || $reference === '') {
-            echo json_encode(['success' => false, 'message' => 'Por favor completa cédula, banco, teléfono y número de referencia.']);
-            exit;
+        if ($reportMode === 'photo') {
+            if (!$hasProof) {
+                echo json_encode(['success' => false, 'message' => 'Por favor adjunta la foto del comprobante de pago.']);
+                exit;
+            }
+        } else {
+            if ($payerDni === '' || $payerBank === '' || $payerPhone === '' || $reference === '') {
+                echo json_encode(['success' => false, 'message' => 'Por favor completa cédula, banco, teléfono y número de referencia.']);
+                exit;
+            }
         }
 
         $uid = $this->getCurrentUserId();
@@ -418,6 +428,19 @@ class AccountController
         $customerName    = $webUser ? ($webUser['name'] ?: $guestName ?: 'Cliente Web') : ($guestName ?: 'Cliente Invitado');
         $customerContact = $webUser ? ($webUser['phone'] ?: $webUser['email'] ?: $payerPhone) : $payerPhone;
 
+        $proofUrl = null;
+        if ($hasProof) {
+            $dniPrefix    = !empty($webUser['dni']) ? $webUser['dni'] : ($payerDni ?: 'Web');
+            $cleanClient  = preg_replace('/[^\p{L}\p{N}\s\-]/u', '', $customerName);
+            $clientFolder = trim($dniPrefix . ' - ' . $cleanClient);
+            $proofUrl     = $this->uploadProductPaymentProofToDrive($clientFolder, $_FILES['payment_proof']);
+            if (!$proofUrl) {
+                echo json_encode(['success' => false, 'message' => 'No se pudo subir el comprobante a Google Drive. Intenta de nuevo.']);
+                exit;
+            }
+            if ($reference === '') $reference = 'Comprobante adjunto';
+        }
+
         $created = $this->orderSystem->createOrder([
             'web_user_id'          => $uid,
             'customer_name'        => $customerName,
@@ -428,6 +451,7 @@ class AccountController
             'total_bs'             => $totalBs,
             'payment_method_id'    => $methodRow ? (int)$methodRow['id_method'] : null,
             'payment_method_title' => $methodTitle,
+            'payment_proof_url'    => $proofUrl,
             'payer_dni'            => $payerDni,
             'payer_bank'           => $payerBank,
             'payer_phone'          => $payerPhone,
@@ -505,6 +529,370 @@ class AccountController
         $notifId = !empty($input['id']) ? (int)$input['id'] : null;
         $this->orderSystem->markNotificationsRead('web_user', $uid, $notifId);
         echo json_encode(['success' => true]);
+        exit;
+    }
+
+    private function uploadProductPaymentProofToDrive(string $clientFolder, array $file): ?string
+    {
+        $stmt = $this->db->prepare("SELECT value FROM google_drive WHERE name IN ('api_products', 'api_video_products') ORDER BY FIELD(name, 'api_products', 'api_video_products') LIMIT 1");
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        $webhookUrl = trim((string)($row['value'] ?? ''));
+
+        if ($webhookUrl === '') {
+            error_log('uploadProductPaymentProofToDrive: URL vacía en tabla google_drive (api_products/api_video_products).');
+            return null;
+        }
+
+        $rawBytes = @file_get_contents($file['tmp_name']);
+        if ($rawBytes === false || $rawBytes === '') {
+            error_log('uploadProductPaymentProofToDrive: No se pudo leer el archivo temporal.');
+            return null;
+        }
+
+        $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION) ?: 'jpg');
+        $payload = [
+            'action'       => 'uploadProductPaymentProof',
+            'clientFolder' => $clientFolder,
+            'file'         => [
+                'fileName' => 'pago_' . date('Ymd_His') . '_' . uniqid() . '.' . $ext,
+                'mimeType' => $file['type'] ?: 'image/jpeg',
+                'base64'   => base64_encode($rawBytes)
+            ]
+        ];
+
+        $ch = curl_init($webhookUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_TIMEOUT        => 60,
+            CURLOPT_SSL_VERIFYPEER => false,
+        ]);
+        $res      = curl_exec($ch);
+        $curlErr  = curl_error($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        $json = is_string($res) ? json_decode($res, true) : null;
+        if (is_array($json) && ($json['status'] ?? '') === 'success') {
+            $link = $json['viewLink']
+                ?? $json['directUrl']
+                ?? $json['fileLink']
+                ?? ($json['files'][0]['viewLink'] ?? $json['files'][0]['directUrl'] ?? null);
+            if (!empty($link)) {
+                return (string)$link;
+            }
+        }
+
+        error_log("uploadProductPaymentProofToDrive FAIL HTTP {$httpCode} | cURL: {$curlErr} | Body: " . substr((string)$res, 0, 400));
+        return null;
+    }
+
+    public function getVapidPublicKeyAjax()
+    {
+        header('Content-Type: application/json');
+        $key = trim($_ENV['VAPID_PUBLIC_KEY'] ?? $_SERVER['VAPID_PUBLIC_KEY'] ?? '');
+        echo json_encode(['success' => $key !== '', 'publicKey' => $key]);
+        exit;
+    }
+
+    public function savePushSubscriptionAjax()
+    {
+        header('Content-Type: application/json');
+        $uid = $this->getCurrentUserId();
+        if (!$uid) {
+            echo json_encode(['success' => false]);
+            exit;
+        }
+        $input    = json_decode(file_get_contents('php://input'), true) ?: [];
+        $endpoint = $input['endpoint'] ?? '';
+        $p256dh   = $input['keys']['p256dh'] ?? '';
+        $auth     = $input['keys']['auth'] ?? '';
+
+        $ok = $this->orderSystem->savePushSubscription('web_user', $uid, $endpoint, $p256dh, $auth);
+        echo json_encode(['success' => $ok]);
+        exit;
+    }
+
+    private function sendVerificationEmail(string $toEmail, string $subject, string $code, string $headline, string $intro): bool
+    {
+        $siteName = $this->siteContentModel->getValue('page_title') ?: 'Caroní Computer';
+        $html = "
+            <div style='font-family:Inter,Arial,sans-serif; max-width:520px; margin:0 auto; padding:24px; border:1px solid #e2e8f0; border-radius:12px; color:#0f172a;'>
+                <h2 style='margin:0 0 8px 0; color:#1b4779;'>{$headline}</h2>
+                <p style='font-size:14px; color:#475569; line-height:1.5;'>{$intro}</p>
+                <div style='margin:22px 0; text-align:center;'>
+                    <span style='display:inline-block; font-size:28px; font-weight:800; letter-spacing:8px; padding:12px 24px; background:#eff6ff; color:#1d4ed8; border:1px dashed #93c5fd; border-radius:10px;'>
+                        {$code}
+                    </span>
+                </div>
+                <p style='font-size:12px; color:#64748b;'>Este código vence en 15 minutos. Si no solicitaste esta acción, puedes ignorar este correo.</p>
+                <hr style='border:none; border-top:1px solid #e2e8f0; margin:18px 0;'>
+                <small style='color:#94a3b8;'>{$siteName}</small>
+            </div>
+        ";
+
+        // Intentar primero con PHPMailer si está instalado y configurado en .env
+        if (class_exists('\PHPMailer\PHPMailer\PHPMailer')) {
+            $host = $_ENV['SMTP_HOST'] ?? $_ENV['MAIL_HOST'] ?? '';
+            $user = $_ENV['SMTP_USER'] ?? $_ENV['SMTP_USERNAME'] ?? $_ENV['MAIL_USERNAME'] ?? '';
+            $pass = $_ENV['SMTP_PASS'] ?? $_ENV['SMTP_PASSWORD'] ?? $_ENV['MAIL_PASSWORD'] ?? '';
+            $port = (int)($_ENV['SMTP_PORT'] ?? $_ENV['MAIL_PORT'] ?? 465);
+            $from = $_ENV['SMTP_FROM'] ?? $_ENV['MAIL_FROM_ADDRESS'] ?? $user;
+
+            if ($host && $user && $pass) {
+                try {
+                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+                    $mail->isSMTP();
+                    $mail->Host       = $host;
+                    $mail->SMTPAuth   = true;
+                    $mail->Username   = $user;
+                    $mail->Password   = $pass;
+                    $mail->SMTPSecure = ($port === 465)
+                        ? \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS
+                        : \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+                    $mail->Port       = $port;
+                    $mail->CharSet    = 'UTF-8';
+
+                    $mail->setFrom($from, $siteName);
+                    $mail->addAddress($toEmail);
+                    $mail->isHTML(true);
+                    $mail->Subject = $subject;
+                    $mail->Body    = $html;
+                    $mail->AltBody = "{$headline}\n\n{$intro}\n\nTu código es: {$code} (válido por 15 minutos).";
+                    return $mail->send();
+                } catch (\Throwable $e) {
+                    error_log('Error PHPMailer verificación: ' . $e->getMessage());
+                }
+            }
+        }
+
+        // Respaldo con mail() nativo del hosting
+        $fromHost = preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'caronicomputer.com');
+        $headers  = "MIME-Version: 1.0\r\n";
+        $headers .= "Content-type:text/html;charset=UTF-8\r\n";
+        $headers .= "From: {$siteName} <no-reply@{$fromHost}>\r\n";
+        return @mail($toEmail, '=?UTF-8?B?' . base64_encode($subject) . '?=', $html, $headers);
+    }
+
+    // --- REGISTRO EN 2 PASOS (CONFIRMAR CORREO ANTES DE CREAR CUENTA) ---
+    public function sendRegisterCodeAjax()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Método no permitido.']);
+            exit;
+        }
+
+        $name     = trim($_POST['name'] ?? '');
+        $email    = strtolower(trim($_POST['email'] ?? ''));
+        $phone    = trim($_POST['phone'] ?? '');
+        $password = $_POST['password'] ?? '';
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            echo json_encode(['success' => false, 'message' => 'Ingresa un correo electrónico válido.']);
+            exit;
+        }
+        if (strlen($password) < 6) {
+            echo json_encode(['success' => false, 'message' => 'La contraseña debe tener al menos 6 caracteres.']);
+            exit;
+        }
+
+        $dupError = $this->webUserModel->checkDuplicateForRegister($email, $phone !== '' ? $phone : null);
+        if ($dupError) {
+            echo json_encode(['success' => false, 'message' => $dupError]);
+            exit;
+        }
+
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $payload = [
+            'name'          => $name,
+            'email'         => $email,
+            'phone'         => $phone,
+            'password_hash' => password_hash($password, PASSWORD_DEFAULT)
+        ];
+
+        $this->webUserModel->saveVerificationCode($email, 'register', $code, $payload, 15);
+
+        $sent = $this->sendVerificationEmail(
+            $email,
+            'Código de verificación para tu cuenta',
+            $code,
+            'Confirma tu correo electrónico',
+            'Usa el siguiente código para completar el registro de tu cuenta:'
+        );
+
+        if (!$sent) {
+            echo json_encode(['success' => false, 'message' => 'No pudimos enviar el correo en este momento. Intenta nuevamente.']);
+            exit;
+        }
+
+        echo json_encode(['success' => true, 'message' => 'Te enviamos un código de 6 dígitos a tu correo.']);
+        exit;
+    }
+
+    public function verifyRegisterCodeAjax()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Método no permitido.']);
+            exit;
+        }
+
+        $email = strtolower(trim($_POST['email'] ?? ''));
+        $code  = preg_replace('/\D+/', '', $_POST['code'] ?? '');
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($code) !== 6) {
+            echo json_encode(['success' => false, 'message' => 'Ingresa el código de 6 dígitos enviado a tu correo.']);
+            exit;
+        }
+
+        $check = $this->webUserModel->verifyCode($email, 'register', $code);
+        if (!$check['success'] || empty($check['payload'])) {
+            echo json_encode(['success' => false, 'message' => $check['message'] ?? 'Código inválido.']);
+            exit;
+        }
+
+        $p = $check['payload'];
+        $dupError = $this->webUserModel->checkDuplicateForRegister($p['email'], $p['phone'] !== '' ? $p['phone'] : null);
+        if ($dupError) {
+            $this->webUserModel->deleteVerificationCode($email, 'register');
+            echo json_encode(['success' => false, 'message' => $dupError]);
+            exit;
+        }
+
+        $newId = $this->webUserModel->createVerifiedUser(
+            $p['name'] ?? null,
+            $p['email'],
+            ($p['phone'] ?? '') !== '' ? $p['phone'] : null,
+            $p['password_hash']
+        );
+
+        if (!$newId) {
+            echo json_encode(['success' => false, 'message' => 'No se pudo crear el usuario. Intenta de nuevo.']);
+            exit;
+        }
+
+        $this->webUserModel->deleteVerificationCode($email, 'register');
+
+        $_SESSION['web_user_id']     = $newId;
+        $_SESSION['web_user_name']   = trim((string)($p['name'] ?? '')) ?: $p['email'];
+        $_SESSION['web_user_avatar'] = '';
+
+        $this->orderSystem->createNotification(
+            'admin',
+            null,
+            'Nuevo usuario web registrado',
+            $_SESSION['web_user_name'] . ' verificó su correo y creó una cuenta en la tienda.',
+            '/admin/web-users'
+        );
+
+        if (!empty($_SESSION['guest_cart']) && is_array($_SESSION['guest_cart'])) {
+            $this->webUserModel->mergeGuestCart($newId, $_SESSION['guest_cart']);
+            unset($_SESSION['guest_cart']);
+        }
+
+        echo json_encode(['success' => true, 'redirect_url' => '/mi-cuenta']);
+        exit;
+    }
+
+    // --- RECUPERACIÓN DE CONTRASEÑA ---
+    public function forgotPassword()
+    {
+        if ($this->getCurrentUserId()) {
+            header('Location: /mi-cuenta');
+            exit;
+        }
+        extract($this->getHeaderData());
+        $pageTitle = 'Recuperar contraseña';
+        include ROOT_PATH . 'app/views/public/account/forgot-password.php';
+    }
+
+    public function sendResetCodeAjax()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Método no permitido.']);
+            exit;
+        }
+
+        $email = strtolower(trim($_POST['email'] ?? ''));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            echo json_encode(['success' => false, 'message' => 'Ingresa un correo electrónico válido.']);
+            exit;
+        }
+
+        $user = $this->webUserModel->findByEmail($email);
+        if (!$user) {
+            echo json_encode(['success' => false, 'message' => 'No encontramos ninguna cuenta asociada a ese correo.']);
+            exit;
+        }
+
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $this->webUserModel->saveVerificationCode($email, 'reset_password', $code, null, 15);
+
+        $sent = $this->sendVerificationEmail(
+            $email,
+            'Código para restablecer tu contraseña',
+            $code,
+            'Restablecer contraseña',
+            'Recibimos una solicitud para cambiar tu contraseña. Ingresa este código en la página:'
+        );
+
+        if (!$sent) {
+            echo json_encode(['success' => false, 'message' => 'No se pudo enviar el correo. Intenta más tarde.']);
+            exit;
+        }
+
+        echo json_encode(['success' => true, 'message' => 'Código enviado. Revisa tu bandeja de entrada o spam.']);
+        exit;
+    }
+
+    public function resetPasswordAjax()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Método no permitido.']);
+            exit;
+        }
+
+        $email       = strtolower(trim($_POST['email'] ?? ''));
+        $code        = preg_replace('/\D+/', '', $_POST['code'] ?? '');
+        $newPassword = $_POST['new_password'] ?? '';
+        $confirmPass = $_POST['confirm_password'] ?? '';
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($code) !== 6) {
+            echo json_encode(['success' => false, 'message' => 'Ingresa un correo y código de 6 dígitos válidos.']);
+            exit;
+        }
+        if (strlen($newPassword) < 6) {
+            echo json_encode(['success' => false, 'message' => 'La nueva contraseña debe tener al menos 6 caracteres.']);
+            exit;
+        }
+        if ($newPassword !== $confirmPass) {
+            echo json_encode(['success' => false, 'message' => 'Las contraseñas no coinciden.']);
+            exit;
+        }
+
+        $check = $this->webUserModel->verifyCode($email, 'reset_password', $code);
+        if (!$check['success']) {
+            echo json_encode(['success' => false, 'message' => $check['message']]);
+            exit;
+        }
+
+        if (!$this->webUserModel->updatePasswordByEmail($email, $newPassword)) {
+            echo json_encode(['success' => false, 'message' => 'No se pudo actualizar la contraseña.']);
+            exit;
+        }
+
+        $this->webUserModel->deleteVerificationCode($email, 'reset_password');
+        echo json_encode(['success' => true, 'redirect_url' => '/ingresar?reset=1']);
         exit;
     }
 }

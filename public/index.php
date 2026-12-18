@@ -409,23 +409,45 @@ if ($segments[0] === 'auth') {
         $controller->blog();
     }
     
-    
 } elseif ($segments[0] === 'ingresar') {
     (new AccountController($connection))->login();
 
 } elseif ($segments[0] === 'registro') {
-    (new AccountController($connection))->register();
+    $acc = new AccountController($connection);
+    $sub = $segments[1] ?? '';
+    if ($sub === 'enviar-codigo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $acc->sendRegisterCodeAjax();
+    } elseif ($sub === 'verificar' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $acc->verifyRegisterCodeAjax();
+    } else {
+        $acc->register();
+    }
 
+} elseif ($segments[0] === 'recuperar-clave') {
+    $acc = new AccountController($connection);
+    $sub = $segments[1] ?? '';
+    if ($sub === 'enviar-codigo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $acc->sendResetCodeAjax();
+    } elseif ($sub === 'restablecer' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $acc->resetPasswordAjax();
+    } else {
+        $acc->forgotPassword();
+    }
 } elseif ($segments[0] === 'salir') {
     (new AccountController($connection))->logout();
 
 } elseif ($segments[0] === 'mi-cuenta') {
-    $acc = new AccountController($connection);
-    $sub = $segments[1] ?? '';
+    $acc  = new AccountController($connection);
+    $sub  = $segments[1] ?? '';
+    $sub2 = $segments[2] ?? '';
     if ($sub === 'perfil' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $acc->updateProfile();
     } elseif ($sub === 'vincular-cedula' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $acc->linkDni();
+    } elseif ($sub === 'telefono' && $sub2 === 'whatsapp-iniciar' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $acc->initWhatsappVerifyAjax();
+    } elseif ($sub === 'telefono' && $sub2 === 'estado') {
+        $acc->phoneVerificationStatusAjax();
     } else {
         $acc->dashboard();
     }
@@ -437,8 +459,13 @@ if ($segments[0] === 'auth') {
 
 } elseif ($segments[0] === 'api' && ($segments[1] ?? '') === 'notificaciones') {
     $acc = new AccountController($connection);
-    if (($segments[2] ?? '') === 'leer') {
+    $subNotif = $segments[2] ?? '';
+    if ($subNotif === 'leer') {
         $acc->markNotificationsReadAjax();
+    } elseif ($subNotif === 'vapid-key') {
+        $acc->getVapidPublicKeyAjax();
+    } elseif ($subNotif === 'subscribe') {
+        $acc->savePushSubscriptionAjax();
     } else {
         $acc->notificationsPollAjax();
     }
@@ -449,8 +476,13 @@ if ($segments[0] === 'auth') {
 } elseif ($segments[0] === 'carrito') {
     (new AccountController($connection))->cart();    
 
+} elseif ($segments[0] === 'api' && ($segments[1] ?? '') === 'whatsapp' && ($segments[2] ?? '') === 'webhook') {
+    require_once ROOT_PATH . 'app/controller/AccountController.php';
+    $acc = new AccountController($connection);
+    $acc->whatsappWebhook();
+    exit;
 
-} else {
+}else {
     // Ruta principal (homepage)
     $controller = new PublicController($connection);
     $controller->index();

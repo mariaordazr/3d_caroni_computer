@@ -56,13 +56,14 @@ class AdminController {
         $this->ensureDirExists($this->uploadDir . 'services/body');
         $this->ensureDirExists($this->uploadDir . 'shipping/banner');
         $this->ensureDirExists($this->uploadDir . 'shipping/body');
-        $this->ensureDirExists($this->uploadDir . 'logo');     // Para logo_header
-        $this->ensureDirExists($this->uploadDir . 'payments'); // Para payment_logo
+        $this->ensureDirExists($this->uploadDir . 'logo');
         $this->ensureDirExists($this->uploadDir . 'blog/banner');
         $this->ensureDirExists($this->uploadDir . 'blog/posts');
         $this->ensureDirExists($this->uploadDir . 'blog/videos');
         $this->ensureDirExists($this->uploadDir . 'materials');
+        $this->ensureDirExists($this->uploadDir . 'payments');     
         $this->ensureDirExists($this->uploadDir . 'payment_qrs');
+        $this->ensureDirExists($this->uploadDir . 'payment_logos');
 
         // Iniciar la sesión si no está iniciada
         if (session_status() == PHP_SESSION_NONE) {
@@ -254,58 +255,56 @@ class AdminController {
     //-----------------------PRODUCTOS------------------------//
 
     public function products() {
-        
         $isAjax = !empty($_GET['ajax']);
         $limit  = 20;
         $offset = max(0, (int)($_GET['offset'] ?? 0));
 
-        
-        if ($isAjax) {
-            header('X-Has-More: ' . ($hasMore ? '1' : '0'));
-            header('X-Next-Offset: ' . ($offset + count($products)));
-            include ROOT_PATH . 'app/views/admin/products.php';
-            exit;
-        }
-                
-        $userInfo = $this->userModel->getById($_SESSION['idUser']);
-        $pageName = $this->siteContentModel->getValue('page_title');
-        $copyrightText = $this->siteContentModel->getValue('copyright');
-        $pageType = 'full_list';
-        $active_menu = 'products';
-        $pageTitle = 'Gestión de Productos';
-        $buttonAgg = 'Producto';
-
-        $moneySymbol = $this->siteContentModel->getValue('money_symbol');
-        
-        // Recogemos todos los filtros de la URL en un solo array
         $filters = [
             'search'   => $_GET['search'] ?? null,
             'sort'     => $_GET['sort'] ?? null,
             'category' => $_GET['category'] ?? null,
             'brand'    => $_GET['brand'] ?? null,
-            'material'    => $_GET['material'] ?? null,
+            'material' => $_GET['material'] ?? null,
             'type'     => $_GET['type'] ?? null,
             'status'   => $_GET['status'] ?? null,
             'limit'    => $limit,
             'offset'   => $offset,
         ];
 
-        // Cargar modelos
-        $categoryModel = new Category($this->db);
-        $brandModel = new Brand($this->db);
-        $materialModel = new Material($this->db);
+        $pageType      = 'full_list';
+        $active_menu   = 'products';
+        $moneySymbol   = $this->siteContentModel->getValue('money_symbol');
+        $products      = $this->productModel->getAll($filters);
+        $totalProducts = $this->productModel->countAll($filters);
+        $hasMore       = ($offset + count($products)) < $totalProducts;
 
-        // Obtener datos, pasando el array de filtros
-        $products = $this->productModel->getAll($filters);
-        $categories = $categoryModel->getAll(['sort' => 'name-asc']);
-        $headerCategories = $categoryModel->getAll(['sort' => 'name-asc']);
-        $brands = $brandModel->getAll(['sort' => 'name-asc']);
-        $headerBrands = $brandModel->getAll(['sort' => 'name-asc']);
-        $materials = $materialModel->getAll(['sort' => 'name-asc']);
-        $headerMaterials = $materialModel->getAll(['sort' => 'name-asc']);
+        if ($isAjax) {
+            header('X-Has-More: ' . ($hasMore ? '1' : '0'));
+            header('X-Next-Offset: ' . ($offset + count($products)));
+            include ROOT_PATH . 'app/views/admin/products.php';
+            exit;
+        }
+
+        $userInfo      = $this->userModel->getById($_SESSION['idUser']);
+        $pageName      = $this->siteContentModel->getValue('page_title');
+        $copyrightText = $this->siteContentModel->getValue('copyright');
+        $pageTitle     = 'Gestión de Productos';
+        $buttonAgg     = 'Producto';
+
+        $categoryModel    = new Category($this->db);
+        $brandModel       = new Brand($this->db);
+        $materialModel    = new Material($this->db);
+
+        $categories       = $categoryModel->getAll(['sort' => 'name-asc']);
+        $headerCategories = $categories;
+        $brands           = $brandModel->getAll(['sort' => 'name-asc']);
+        $headerBrands     = $brands;
+        $materials        = $materialModel->getAll(['sort' => 'name-asc']);
+        $headerMaterials  = $materials;
 
         include ROOT_PATH . 'app/views/admin/products.php';
     }
+
 
     public function updateProductStatus() {
         header('Content-Type: application/json'); // Indicamos que la respuesta será JSON
@@ -3557,10 +3556,22 @@ class AdminController {
 
     public function storePaymentMethod() {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $title    = trim($_POST['title'] ?? '');
-            $details  = trim($_POST['details'] ?? '');
-            $isActive = isset($_POST['is_active']) ? 1 : 0;
-            $qrImage  = null;
+            $title        = trim($_POST['title'] ?? '');
+            $details      = trim($_POST['details'] ?? '');
+            $isActive     = isset($_POST['is_active']) ? 1 : 0;
+            $displayOrder = (int)($_POST['display_order'] ?? 0);
+            $qrImage      = null;
+            $logoImage    = null;
+
+            if (isset($_FILES['logo_image']) && $_FILES['logo_image']['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($_FILES['logo_image']['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'svg'], true)) {
+                    $logoName = 'logo_' . time() . '_' . uniqid() . '.' . $ext;
+                    if (move_uploaded_file($_FILES['logo_image']['tmp_name'], $this->uploadDir . 'payment_logos/' . $logoName)) {
+                        $logoImage = $logoName;
+                    }
+                }
+            }
 
             if (isset($_FILES['qr_image']) && $_FILES['qr_image']['error'] === UPLOAD_ERR_OK) {
                 $ext = strtolower(pathinfo($_FILES['qr_image']['name'], PATHINFO_EXTENSION));
@@ -3573,7 +3584,7 @@ class AdminController {
             }
 
             if ($title !== '' && $details !== '') {
-                $this->orderSystem->savePaymentMethod(null, $title, $details, $qrImage, $isActive);
+                $this->orderSystem->savePaymentMethod(null, $title, $details, $qrImage, $isActive, $logoImage, $displayOrder);
                 $_SESSION['flash_message'] = 'Método de pago creado con éxito.';
             }
         }
@@ -3583,20 +3594,37 @@ class AdminController {
 
     public function updatePaymentMethod() {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $id       = (int)($_POST['id_method'] ?? 0);
-            $current  = $this->orderSystem->getPaymentMethodById($id);
+            $id      = (int)($_POST['id_method'] ?? 0);
+            $current = $this->orderSystem->getPaymentMethodById($id);
             if ($current) {
-                $title    = trim($_POST['title'] ?? '');
-                $details  = trim($_POST['details'] ?? '');
-                $isActive = isset($_POST['is_active']) ? 1 : 0;
-                $qrImage  = $current['qr_image'];
-                $qrDir    = $this->uploadDir . 'payment_qrs/';
+                $title        = trim($_POST['title'] ?? '');
+                $details      = trim($_POST['details'] ?? '');
+                $isActive     = isset($_POST['is_active']) ? 1 : 0;
+                $displayOrder = (int)($_POST['display_order'] ?? ($current['display_order'] ?? 0));
+                $qrImage      = $current['qr_image'] ?? null;
+                $logoImage    = $current['logo_image'] ?? null;
+                $qrDir        = $this->uploadDir . 'payment_qrs/';
+                $logoDir      = $this->uploadDir . 'payment_logos/';
+
+                if (!empty($_POST['delete_logo']) && !empty($logoImage)) {
+                    @unlink($logoDir . $logoImage);
+                    $logoImage = null;
+                }
+                if (isset($_FILES['logo_image']) && $_FILES['logo_image']['error'] === UPLOAD_ERR_OK) {
+                    $ext = strtolower(pathinfo($_FILES['logo_image']['name'], PATHINFO_EXTENSION));
+                    if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'svg'], true)) {
+                        $logoName = 'logo_' . time() . '_' . uniqid() . '.' . $ext;
+                        if (move_uploaded_file($_FILES['logo_image']['tmp_name'], $logoDir . $logoName)) {
+                            if (!empty($logoImage)) @unlink($logoDir . $logoImage);
+                            $logoImage = $logoName;
+                        }
+                    }
+                }
 
                 if (!empty($_POST['delete_qr']) && !empty($qrImage)) {
                     @unlink($qrDir . $qrImage);
                     $qrImage = null;
                 }
-
                 if (isset($_FILES['qr_image']) && $_FILES['qr_image']['error'] === UPLOAD_ERR_OK) {
                     $ext = strtolower(pathinfo($_FILES['qr_image']['name'], PATHINFO_EXTENSION));
                     if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
@@ -3608,7 +3636,7 @@ class AdminController {
                     }
                 }
 
-                $this->orderSystem->savePaymentMethod($id, $title, $details, $qrImage, $isActive);
+                $this->orderSystem->savePaymentMethod($id, $title, $details, $qrImage, $isActive, $logoImage, $displayOrder);
                 $_SESSION['flash_message'] = 'Método de pago actualizado.';
             }
         }
@@ -3621,6 +3649,9 @@ class AdminController {
         $current = $this->orderSystem->getPaymentMethodById((int)$id);
         if ($current && !empty($current['qr_image'])) {
             @unlink($this->uploadDir . 'payment_qrs/' . $current['qr_image']);
+        }
+        if ($current && !empty($current['logo_image'])) {
+            @unlink($this->uploadDir . 'payment_logos/' . $current['logo_image']);
         }
         $ok = $this->orderSystem->deletePaymentMethod((int)$id);
         echo json_encode(['success' => $ok]);
@@ -3735,6 +3766,38 @@ class AdminController {
         $notifId = !empty($input['id']) ? (int)$input['id'] : null;
         $this->orderSystem->markNotificationsRead('admin', null, $notifId);
         echo json_encode(['success' => true]);
+        exit;
+    }
+
+    public function getVapidPublicKey() {
+        header('Content-Type: application/json');
+        $key = trim($_ENV['VAPID_PUBLIC_KEY'] ?? $_SERVER['VAPID_PUBLIC_KEY'] ?? '');
+        echo json_encode(['success' => $key !== '', 'publicKey' => $key]);
+        exit;
+    }
+
+    public function savePushSubscription() {
+        header('Content-Type: application/json');
+        $input    = json_decode(file_get_contents('php://input'), true) ?: [];
+        $endpoint = $input['endpoint'] ?? '';
+        $p256dh   = $input['keys']['p256dh'] ?? '';
+        $auth     = $input['keys']['auth'] ?? '';
+
+        $ok = $this->orderSystem->savePushSubscription('admin', (int)($_SESSION['idUser'] ?? 0) ?: null, $endpoint, $p256dh, $auth);
+        echo json_encode(['success' => $ok]);
+        exit;
+    }
+
+    public function testPushNotification() {
+        header('Content-Type: application/json');
+        $result = $this->orderSystem->sendWebPush(
+            'admin',
+            null,
+            'Prueba de notificación en vivo',
+            'Si ves este aviso en tu PC o celular, el Web Push ya está funcionando.',
+            '/admin/notifications'
+        );
+        echo json_encode(['success' => !empty($result['ok']), 'detail' => $result], JSON_UNESCAPED_UNICODE);
         exit;
     }
     

@@ -1,33 +1,105 @@
 <?php include_once ROOT_PATH . 'app/views/admin/templates/sidebar.php'; ?>
+<script>
+(function() {
+    const isCrudPage = <?php echo json_encode(($pageType ?? '') === 'crud'); ?>;
+    const path = window.location.pathname;
+    const isFormRoute = isCrudPage || /\/(create|edit|settings|pages)(\/|$)/i.test(path);
 
-<header class="main-header-admin" style="background: transparent; box-shadow: none; padding: 0 1rem; margin-bottom: 1rem;">
+    if (!isFormRoute) return;
 
-    <div class="header-admin__greeting">
-        <!-- <button id="mobile-menu-toggle" class="mobile-menu-toggle">
+    if ('scrollRestoration' in history) {
+        history.scrollRestoration = 'manual';
+    }
+
+    // Limpiar posibles estados de scroll guardados en sessionStorage para esta vista
+    try {
+        Object.keys(sessionStorage).forEach(function(key) {
+            if (key.includes(path) || key.toLowerCase().includes('scroll')) {
+                sessionStorage.removeItem(key);
+            }
+        });
+    } catch (e) {}
+
+    function resetScrollTop() {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+    }
+
+    resetScrollTop();
+    document.addEventListener('DOMContentLoaded', resetScrollTop);
+    window.addEventListener('load', resetScrollTop);
+    window.addEventListener('pageshow', resetScrollTop);
+})();
+</script>
+
+<?php
+$adminUnreadNotifs = 0;
+if (isset($this->db) || isset($connection)) {
+    require_once ROOT_PATH . 'app/model/OrderSystem.php';
+    $headerOrderSys = new OrderSystem($this->db ?? $connection);
+    $adminUnreadNotifs = $headerOrderSys->countUnreadNotifications('admin');
+}
+
+$showViewToggle = in_array($pageType ?? '', ['full_list', 'filtered_list', 'basic_list'], true);
+$addButtonUrl   = ($showViewToggle && !empty($active_menu)) ? '/admin/' . $active_menu . '/create' : '';
+$addButtonLabel = 'Agregar';
+?>
+
+<header class="main-header-admin lvr-compact-header lvr-keep-header">
+    <!-- IZQUIERDA: Título compacto -->
+    <div class="lvr-header-left">
+        <button type="button" class="mobile-menu-toggle" id="mobile-menu-toggle" aria-label="Abrir menú">
             <i class='bx bx-menu'></i>
-        </button> -->
-        <h2><?php echo htmlspecialchars($pageTitle ?? ''); ?></h2>
+        </button>
 
+        <h2 class="lvr-header-title">
+            <?php echo htmlspecialchars($pageTitle ?? 'Panel'); ?>
+        </h2>
     </div>
 
-    <?php if (isset($pageType) && !in_array($pageType, ['crud', 'custom'], true)): ?>
-        <div class="header-admin__actions" style="margin-bottom: 20px;">
-            <div class="view-toggle">
-                <button id="btn-view-list" class="view-toggle__btn is-active" title="Vista de lista"><i class='bx bx-list-ul'></i></button>
-                <button id="btn-view-grid" class="view-toggle__btn" title="Vista de cuadrícula"><i class='bx bxs-grid-alt'></i></button>
+    <!-- DERECHA (TODO EN UNA MISMA FILA): Lista/Cuadrícula + Agregar + Notificaciones + Cerrar Sesión -->
+    <div class="lvr-header-right">
+        <?php if ($showViewToggle): ?>
+            <div class="view-toggle lvr-view-toggle-compact" role="group" aria-label="Cambiar vista">
+                <button type="button" id="btn-view-list" class="view-toggle__btn is-active" data-view="list" title="Vista Lista">
+                    <i class='bx bx-list-ul'></i>
+                </button>
+                <button type="button" id="btn-view-grid" class="view-toggle__btn" data-view="grid" title="Vista Cuadrícula">
+                    <i class='bx bxs-grid-alt'></i>
+                </button>
             </div>
-            <a href="/admin/<?php echo htmlspecialchars($active_menu ?? ''); ?>/create" class="btn btn-primary">
-                <i class='bx bx-plus'></i> Agregar
+        <?php endif; ?>
+
+        <?php if (!empty($addButtonUrl)): ?>
+            <a href="<?php echo htmlspecialchars($addButtonUrl); ?>" class="btn btn-primary lvr-btn-add-compact">
+                <i class='bx bx-plus'></i>
+                <span><?php echo htmlspecialchars($addButtonLabel); ?></span>
             </a>
-        </div>
-    <?php endif; ?>
+        <?php endif; ?>
 
+        <?php if ($showViewToggle || !empty($addButtonUrl)): ?>
+            <span class="lvr-header-divider" aria-hidden="true"></span>
+        <?php endif; ?>
 
-    <?php if (isset($active_menu) && (in_array($active_menu, ['pages-about', 'pages-services', 'pages-shipping', 'pages-home']))): ?>
-        <div class="header-admin__actions" style="margin-bottom: 20px; display:flex; justify-content:flex-end;">
-            <button type="button" id="btn-open-preview" class="btn" style="background-color: #333; color: white; display:flex; align-items:center; gap:5px;">
-                <i class='bx bx-show-alt'></i> Previsualizar Cambios
-            </button>
-        </div>
-    <?php endif; ?>
+        <a href="/admin/notifications"
+           class="lvr-header-tool-btn"
+           id="admin-header-notif-btn"
+           title="Notificaciones"
+           aria-label="Notificaciones">
+            <i class='bx bx-bell'></i>
+            <span class="lvr-header-notif-badge js-admin-notif-badge"
+                  id="admin-header-notif-badge"
+                  style="<?php echo $adminUnreadNotifs > 0 ? '' : 'display:none;'; ?>">
+                <?php echo $adminUnreadNotifs > 99 ? '99+' : $adminUnreadNotifs; ?>
+            </span>
+        </a>
+
+        <a href="/auth/logout"
+           class="lvr-header-tool-btn lvr-header-tool-btn--logout"
+           title="Cerrar sesión"
+           aria-label="Cerrar sesión">
+            <i class='bx bx-log-out'></i>
+        </a>
+    </div>
 </header>

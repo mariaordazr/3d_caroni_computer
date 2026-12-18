@@ -26,9 +26,11 @@
                         <option value="title-desc" <?php echo (($_GET['sort'] ?? '') === 'title-desc') ? 'selected' : ''; ?>>Título (Z-A)</option>
                         <option value="author-asc" <?php echo (($_GET['sort'] ?? '') === 'author-asc') ? 'selected' : ''; ?>>Autor (A-Z)</option>
                         <option value="author-desc" <?php echo (($_GET['sort'] ?? '') === 'author-desc') ? 'selected' : ''; ?>>Autor (Z-A)</option>
+                    <?php else: ?>
                         <option value="name-asc" <?php echo (($_GET['sort'] ?? '') === 'name-asc') ? 'selected' : ''; ?>>A-Z</option>
                         <option value="name-desc" <?php echo (($_GET['sort'] ?? '') === 'name-desc') ? 'selected' : ''; ?>>Z-A</option>
                     <?php endif; ?>
+
 
                     <?php if (isset($pageType) && $pageType !== 'basic_list' && $active_menu !== 'blogs'): ?>
                         <option value="price-asc" <?php echo (($_GET['sort'] ?? '') === 'price-asc') ? 'selected' : ''; ?>>$ Menor</option>

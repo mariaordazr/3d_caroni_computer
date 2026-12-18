@@ -81,5 +81,7 @@
     <?php elseif (isset($active_menu) && $active_menu === 'users' && $pageType == 'crud'): ?>
         <script src="/assets/admin/js/avatar-cropper.js" defer></script>
     <?php endif; ?>
+    <script src="/assets/js/notifications.js?v=<?php echo @filemtime(ROOT_PATH . 'public/assets/js/notifications.js') ?: time(); ?>" defer></script>
+
 </body>
 </html>

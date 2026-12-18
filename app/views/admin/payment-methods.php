@@ -1,8 +1,8 @@
 <?php include ROOT_PATH . 'app/views/admin/templates/header.php'; ?>
 
-<div class="main-header-admin">
+<!-- <div class="main-header-admin">
     <div class="header-admin__greeting"><h2>Métodos de Pago</h2></div>
-</div>
+</div> -->
 
 <?php if (!empty($_SESSION['flash_message'])): ?>
     <div style="background:#dcfce7; color:#15803d; padding:10px 14px; border-radius:10px; margin:12px 0;">
@@ -16,6 +16,18 @@
         <div>
             <label class="lvr-field-label">Nombre del método *</label>
             <input type="text" name="title" required placeholder="Ej. Pago Móvil Banesco, Zelle, Binance Pay..." class="lvr-input">
+        </div>
+
+        <!-- En el formulario de CREAR (debajo de Nombre del método): -->
+        <div style="display:grid; grid-template-columns:1fr 120px; gap:10px;">
+            <div>
+                <label class="lvr-field-label">Logo del método (opcional)</label>
+                <input type="file" name="logo_image" accept="image/*">
+            </div>
+            <div>
+                <label class="lvr-field-label">Orden (1 = primero)</label>
+                <input type="number" name="display_order" value="1" min="0" class="lvr-input">
+            </div>
         </div>
         <div>
             <label class="lvr-field-label">Datos para realizar el pago (varias líneas) *</label>
@@ -40,6 +52,20 @@ RIF/Cédula: J-12345678-9"></textarea>
             <form method="POST" action="/admin/payment-methods/update" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:10px;">
                 <input type="hidden" name="id_method" value="<?php echo (int)$m['id_method']; ?>">
                 <input type="text" name="title" value="<?php echo htmlspecialchars($m['title']); ?>" required class="lvr-input">
+
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <?php if (!empty($m['logo_image'])): ?>
+                        <img src="/assets/uploads/payment_logos/<?php echo rawurlencode($m['logo_image']); ?>" style="height:34px; max-width:90px; object-fit:contain; border:1px solid #e2e8f0; border-radius:6px; padding:2px; background:#fff;">
+                        <label style="font-size:0.75rem; color:#dc2626;">
+                            <input type="checkbox" name="delete_logo" value="1"> Quitar logo
+                        </label>
+                    <?php endif; ?>
+                    <div style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+                        <label style="font-size:0.78rem; color:#64748b;">Orden:</label>
+                        <input type="number" name="display_order" value="<?php echo (int)($m['display_order'] ?? 0); ?>" min="0" class="lvr-input" style="width:72px; padding:4px 8px;">
+                    </div>
+                </div>
+                <input type="file" name="logo_image" accept="image/*" style="font-size:0.8rem;" title="Cambiar logo">
                 <textarea name="details" rows="4" required class="lvr-textarea"><?php echo htmlspecialchars($m['details']); ?></textarea>
                 <?php if (!empty($m['qr_image'])): ?>
                     <div style="text-align:center;">

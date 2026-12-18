@@ -1,8 +1,8 @@
 <?php include ROOT_PATH . 'app/views/admin/templates/header.php'; ?>
-
+<!-- 
 <div class="main-header-admin">
     <div class="header-admin__greeting"><h2>Gestión de Órdenes</h2></div>
-</div>
+</div> -->
 
 <form method="GET" class="filter-bar" id="filter-form">
     <input type="text" name="search" class="filter-bar__search" placeholder="Buscar por código, cliente, cédula o referencia..." value="<?php echo htmlspecialchars($_GET['search'] ?? ''); ?>">
@@ -52,6 +52,15 @@
                             <br><span style="color:#1b4779; font-weight:700;">Bs. <?php echo number_format($o['total_bs'], 2, ',', '.'); ?></span>
                         <?php endif; ?>
                     </div>
+                    <?php if (!empty($o['payment_proof_url'])): ?>
+                        <div style="grid-column: 1 / -1; margin-top:4px;">
+                            <strong>Comprobante:</strong>
+                            <a href="<?php echo htmlspecialchars($o['payment_proof_url']); ?>" target="_blank" rel="noopener"
+                            style="display:inline-flex; align-items:center; gap:5px; background:#eff6ff; color:#2563eb; padding:4px 12px; border-radius:999px; font-weight:600; text-decoration:none; border:1px solid #bfdbfe;">
+                                <i class='bx bx-image'></i> Ver foto del comprobante en Drive
+                            </a>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <!-- Productos -->

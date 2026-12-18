@@ -1,7 +1,8 @@
 <?php include ROOT_PATH . 'app/views/admin/templates/header.php'; ?>
 
 <div class="main-header-admin" style="justify-content:space-between;">
-    <div class="header-admin__greeting"><h2>Notificaciones del Sistema</h2></div>
+    <div class="header-admin__greeting">
+    </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" onclick="window.lvrRequestPushPermission()" class="lvr-btn-soft-blue">
             <i class='bx bx-bell-ring'></i> Activar notificaciones en este dispositivo

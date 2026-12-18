@@ -24,7 +24,7 @@
                 const shouldCollapse = (savedSidebar === 'true') || (savedSidebar === null && isMobileOrTablet) || isMobileOrTablet;
 
                 if (shouldCollapse) {
-                    document.documentElement.classList.add(' init-sidebar-collapsed');
+                    document.documentElement.classList.add('init-sidebar-collapsed');
                     document.documentElement.setAttribute('data-sidebar', 'collapsed');
                 }
 
@@ -132,7 +132,7 @@
         .iti { width: 100%; margin-bottom: 1rem; } 
     </style>
 </head>
-<body>
+<body data-notif-mode="admin">
     <div class="dashboard-container">
         <?php
             // Calcular iniciales del usuario (ej. "Maria Ordaz" -> "MO")
@@ -143,7 +143,10 @@
                 $userInitials .= mb_strtoupper(mb_substr($nameParts[1], 0, 1, 'UTF-8'), 'UTF-8');
             }
             $hasCustomAvatar = !empty($userInfo['avatar']) && $userInfo['avatar'] !== 'default.jpg';
-            $totalProductsBadge = isset($products) && is_array($products) && ($active_menu ?? '') === 'products' ? count($products) : null;
+            $totalProductsBadge = ($active_menu ?? '') === 'products'
+                ? (isset($totalProducts) ? (int)$totalProducts : (isset($products) && is_array($products) ? count($products) : null))
+                : null;
+
         ?>
         <aside class="sidebar" id="admin-sidebar">
             <script>
