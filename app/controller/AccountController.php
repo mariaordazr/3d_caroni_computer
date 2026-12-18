@@ -338,8 +338,7 @@ class AccountController
         include ROOT_PATH . 'app/views/public/account/cart-guest.php';
     }
 
-    public function createOrderAjax()
-    {
+    public function createOrderAjax(){
         header('Content-Type: application/json');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             echo json_encode(['success' => false, 'message' => 'Método no permitido.']);
@@ -349,26 +348,22 @@ class AccountController
         $rawBody = file_get_contents('php://input');
         $input   = !empty($_POST) ? $_POST : (json_decode($rawBody, true) ?: []);
 
-        $reportMode = $input['report_mode'] ?? 'data';
-        $payerDni   = trim($input['payer_dni'] ?? '');
-        $payerBank  = trim($input['payer_bank'] ?? '');
-        $payerPhone = trim($input['payer_phone'] ?? '');
-        $reference  = trim($input['reference_number'] ?? '');
-        $methodId   = (int)($input['payment_method_id'] ?? 0);
-        $guestName  = trim($input['customer_name'] ?? '');
-        $clientBcv  = (float)($input['bcv_rate'] ?? 0);
-        $hasProof   = isset($_FILES['payment_proof']) && $_FILES['payment_proof']['error'] === UPLOAD_ERR_OK;
+        $payerDni     = trim($input['payer_dni'] ?? '');
+        $payerBank    = trim($input['payer_bank'] ?? '');
+        $payerPhone   = trim($input['payer_phone'] ?? '');
+        $reference    = trim($input['reference_number'] ?? '');
+        $manualAmount = trim($input['manual_amount'] ?? '');
+        $methodId     = (int)($input['payment_method_id'] ?? 0);
+        $guestName    = trim($input['customer_name'] ?? '');
+        $clientBcv    = (float)($input['bcv_rate'] ?? 0);
+        $hasProof     = isset($_FILES['payment_proof']) && $_FILES['payment_proof']['error'] === UPLOAD_ERR_OK;
 
-        if ($reportMode === 'photo') {
-            if (!$hasProof) {
-                echo json_encode(['success' => false, 'message' => 'Por favor adjunta la foto del comprobante de pago.']);
-                exit;
-            }
-        } else {
-            if ($payerDni === '' || $payerBank === '' || $payerPhone === '' || $reference === '') {
-                echo json_encode(['success' => false, 'message' => 'Por favor completa cédula, banco, teléfono y número de referencia.']);
-                exit;
-            }
+        if (!$hasProof && ($reference === '' || $manualAmount === '')) {
+            echo json_encode(['success' => false, 'message' => 'Adjunta el comprobante (imagen o PDF) o indica el número de referencia y el monto.']);
+            exit;
+        }
+        if ($manualAmount !== '' && $reference !== '') {
+            $reference .= " (Monto reportado: {$manualAmount})";
         }
 
         $uid = $this->getCurrentUserId();

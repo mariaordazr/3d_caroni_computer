@@ -135,12 +135,7 @@ $resolveProductImg = function($fileName) {
                         $waLines[] = "Total estimado: {$moneySymbol}" . number_format($total, 2);
                         $waHref = "https://wa.me/" . preg_replace('/\D+/', '', $contactPhone) . "?text=" . urlencode(implode("\n", $waLines));
                     ?>
-                    <div style="margin-top:1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; padding-top:1rem; border-top:1px solid #e2e8f0;">
-                        <div style="font-size:1.15rem;">Total estimado: <strong><?php echo htmlspecialchars($moneySymbol) . ' ' . number_format($total, 2); ?></strong></div>
-                        <?php if ($availableCount > 0): ?>                            
-                            <?php include ROOT_PATH . 'app/views/public/account/partials/cart-checkout.php'; ?>
-                        <?php endif; ?>
-                    </div>
+                    <?php include ROOT_PATH . 'app/views/public/account/partials/cart-checkout.php'; ?>
                 <?php endif; ?>
 
             <?php elseif ($activeTab === 'favoritos'): ?>
